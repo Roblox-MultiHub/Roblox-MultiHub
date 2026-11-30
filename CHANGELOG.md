@@ -2,6 +2,10 @@
 
 All notable changes to Roblox MultiHub. Newest first. Versions link to their release.
 
+## [v1.4.7](https://github.com/Roblox-MultiHub/Roblox-MultiHub/releases/tag/v1.4.7)
+
+- **Lower CPU use while idle.** The GPU usage meter used to keep a background sampler polling Windows' performance counters every few seconds for as long as MultiHub was open — even with no Roblox running — which showed up as steady CPU use when the app was just sitting in the tray. It now runs only while you actually have Roblox clients open and shuts down when the last one closes, so an idle MultiHub drops back to near-zero CPU. No change to the numbers shown while accounts are running.
+
 ## [v1.4.6](https://github.com/Roblox-MultiHub/Roblox-MultiHub/releases/tag/v1.4.6)
 
 - **New: control your whole farm from Discord — even from your phone.** The Discord bot is now a full remote-control console, not just screenshots. Type `!status` (who's running), `!launch <name|all>`, `!stop <name|all>`, `!relaunch <name|all>`, `!cap <MB|off>`, `!shot` or `!help` in the channel the bot watches, and MultiHub does it and replies. Unlike other tools' remote control, it drives MultiHub itself (nothing is injected into Roblox) and never exposes your cookies. Use a **private** channel — anyone who can post there can launch/stop your accounts. Settings → Discord bot (remote control).

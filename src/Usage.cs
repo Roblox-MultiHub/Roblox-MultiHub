@@ -77,8 +77,10 @@ namespace RobloxMultiHub
                 finally { p.Dispose(); }
             }
             CpuAvailable = !(count > 0 && cpuFailures == count);
-            // GPU: a background thread keeps the snapshot warm - reading it here is free
-            GpuMeter.Start();
+            // GPU: a background thread keeps the snapshot warm - reading it here is free.
+            // Only run that thread while Roblox clients exist; stop it when the last one closes
+            // so it isn't polling perf counters every few seconds while the app sits idle.
+            if (count > 0) GpuMeter.Start(); else GpuMeter.Stop();
             Dictionary<int, double> gpu = GpuMeter.Latest;
             double gpuTotal = 0;
             foreach (KeyValuePair<int, UsageSample> kv in fresh)

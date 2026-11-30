@@ -17,26 +17,39 @@ namespace RobloxMultiHub
         static volatile Dictionary<int, double> latest = new Dictionary<int, double>();
         static bool unavailable;
         static bool started;
+        static volatile bool running;
 
         public static bool Available { get { return !unavailable; } }
 
         // The latest snapshot; never blocks, never does counter work on the caller's thread.
         public static Dictionary<int, double> Latest { get { return latest; } }
 
+        // Spin the sampler up only while there are Roblox clients to measure. Reading perf counters
+        // is expensive, so we don't want this thread polling every few seconds when nothing is running.
         public static void Start()
         {
-            if (started) return;
+            if (started || unavailable) return;
             started = true;
+            running = true;
             System.Threading.Thread t = new System.Threading.Thread(Run);
             t.IsBackground = true;
             t.Name = "GpuMeter";
             t.Start();
         }
 
+        // Ask the sampler to wind down (called when the last Roblox client closes). The thread
+        // disposes its counters, clears the snapshot and exits, so idle CPU drops back to zero.
+        public static void Stop()
+        {
+            running = false;
+        }
+
         static void Run()
         {
             int refreshAt = 0;
-            while (true)
+            try
+            {
+            while (running)
             {
                 try
                 {
@@ -82,7 +95,22 @@ namespace RobloxMultiHub
                     unavailable = true;              // no GPU counters on this Windows / localization
                     return;
                 }
-                System.Threading.Thread.Sleep(5000);
+                // sleep in slices so a Stop() request is noticed within half a second
+                for (int i = 0; i < 10 && running; i++) System.Threading.Thread.Sleep(500);
+            }
+            }
+            finally
+            {
+                // release the perf counters and clear state so a later Start() runs clean
+                lock (gate)
+                {
+                    if (counters != null)
+                        foreach (KeyValuePair<string, PerformanceCounter> kv in counters)
+                            try { kv.Value.Dispose(); } catch (Exception) { }
+                    counters = null;
+                }
+                latest = new Dictionary<int, double>();
+                started = false;
             }
         }
 
