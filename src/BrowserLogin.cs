@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -28,9 +29,40 @@ namespace RobloxMultiHub
             if (pf != null) c.Add(Path.Combine(pf, @"Google\Chrome\Application\chrome.exe"));
             if (pf86 != null) c.Add(Path.Combine(pf86, @"Google\Chrome\Application\chrome.exe"));
             if (lad != null) c.Add(Path.Combine(lad, @"Google\Chrome\Application\chrome.exe"));
+            string choice = Store.Settings.LoginBrowser;
+            if (choice == "Chrome") c = c.OrderBy(p => p.EndsWith("chrome.exe") ? 0 : 1).ToList();
+            if (choice == "Default")
+            {
+                string d = DefaultBrowser();
+                if (d != null) c.Insert(0, d);
+            }
             foreach (string p in c)
                 if (File.Exists(p)) return p;
             return null;
+        }
+
+        // The Windows default browser, only if it is Chromium-based (the cookie is read over its DevTools port).
+        static string DefaultBrowser()
+        {
+            try
+            {
+                using (var choice = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice"))
+                {
+                    string id = choice == null ? null : choice.GetValue("ProgId") as string;
+                    if (id == null) return null;
+                    using (var cmd = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(id + @"\shell\open\command"))
+                    {
+                        string v = cmd == null ? null : cmd.GetValue("") as string;
+                        if (v == null || !v.StartsWith("\"")) return null;
+                        string exe = v.Substring(1, v.IndexOf('"', 1) - 1);
+                        string name = Path.GetFileName(exe).ToLowerInvariant();
+                        bool ok = new[] { "msedge.exe", "chrome.exe", "brave.exe", "vivaldi.exe", "opera.exe", "chromium.exe" }.Contains(name)
+                            || (name == "launcher.exe" && exe.IndexOf("Opera", StringComparison.OrdinalIgnoreCase) >= 0);
+                        return ok ? exe : null;
+                    }
+                }
+            }
+            catch (Exception) { return null; }
         }
 
         static int FreePort()
@@ -50,6 +82,8 @@ namespace RobloxMultiHub
         {
             string exe = FindBrowser();
             if (exe == null) { log("No Microsoft Edge or Google Chrome was found on this PC."); return null; }
+            if (Store.Settings.LoginBrowser == "Default" && DefaultBrowser() == null)
+                log("Your default browser is not supported for automatic login (for example Firefox) - using Edge / Chrome.");
 
             string profile = Path.Combine(Path.GetTempPath(), "rmh_login_" + Guid.NewGuid().ToString("N"));
             int port = FreePort();
@@ -57,7 +91,7 @@ namespace RobloxMultiHub
             try
             {
                 string args = "--user-data-dir=\"" + profile + "\" --remote-debugging-port=" + port
-                    + " --remote-allow-origins=* --no-first-run --no-default-browser-check --new-window \"https://www.roblox.com/login\"";
+                    + " --no-first-run --no-default-browser-check --new-window \"https://www.roblox.com/login\"";
                 Process.Start(exe, args);
                 if (string.IsNullOrEmpty(prefillUser))
                     log("Browser opened. Log in to the account you want to add - this window will notice automatically.");

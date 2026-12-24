@@ -25,6 +25,48 @@ namespace RobloxMultiHub
         static CancellationTokenSource cts;
         static HttpClient http;
         public static string Status = "off";
+        static string runningKey = "";
+        static bool warnedEmpty;
+
+        static string CleanToken(string t)
+        {
+            t = (t ?? "").Trim().Trim('"');
+            return t.StartsWith("Bot ", StringComparison.OrdinalIgnoreCase) ? t.Substring(4).Trim() : t;
+        }
+
+        // accepts a channel ID, <#id> or a full channel link
+        static string CleanChannel(string c)
+        {
+            var m = System.Text.RegularExpressions.Regex.Matches(c ?? "", "[0-9]{15,22}");
+            return m.Count > 0 ? m[m.Count - 1].Value : "";
+        }
+
+        public static async Task<string> Test()
+        {
+            string token = CleanToken(Store.Settings.DiscordBotToken), channel = CleanChannel(Store.Settings.DiscordBotChannel);
+            if (token.Length == 0 || channel.Length == 0) return "fill in the bot token and the channel ID (or channel link) first.";
+            try
+            {
+                using (HttpClient c = new HttpClient())
+                {
+                    c.Timeout = TimeSpan.FromSeconds(15);
+                    c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bot", token);
+                    HttpResponseMessage app = await c.GetAsync(Api + "/applications/@me");
+                    if (!app.IsSuccessStatusCode) return "the token was rejected (" + (int)app.StatusCode + "). Reset it in the Developer Portal and paste the new one.";
+                    long flags = Json.Long(Json.Parse(await app.Content.ReadAsStringAsync()), "flags");
+                    StringContent body = new StringContent("{\"content\":\"Roblox MultiHub test: connected. Type !help\"}", Encoding.UTF8, "application/json");
+                    HttpResponseMessage r = await c.PostAsync(Api + "/channels/" + channel + "/messages", body);
+                    if ((int)r.StatusCode == 404) return "channel not found - check the channel ID and that the bot is in that server.";
+                    if ((int)r.StatusCode == 403) return "no permission - give the bot View Channel, Send Messages, Read Message History and Attach Files.";
+                    if (!r.IsSuccessStatusCode) return "Discord answered " + (int)r.StatusCode + ".";
+                    HttpResponseMessage read = await c.GetAsync(Api + "/channels/" + channel + "/messages?limit=1");
+                    if (!read.IsSuccessStatusCode) return "it can send but not read - give it Read Message History.";
+                    if ((flags & ((1L << 18) | (1L << 19))) == 0) return "almost: switch ON 'Message Content Intent' (Developer Portal > Bot), otherwise commands are invisible to the bot.";
+                    return "everything works.";
+                }
+            }
+            catch (Exception ex) { return "could not reach Discord: " + ex.GetBaseException().Message; }
+        }
 
         // Set by MainForm: runs a text command (cmd, arg) on the UI thread and returns the reply to post.
         // null until the form is ready. The bot only ever sends the reply string back to Discord.
@@ -46,11 +88,13 @@ namespace RobloxMultiHub
         {
             lock (gate)
             {
+                string token = CleanToken(Store.Settings.DiscordBotToken);
+                string channel = CleanChannel(Store.Settings.DiscordBotChannel);
+                string key = Configured ? token + "|" + channel : "";
+                if (key.Length > 0 && key == runningKey && (Status == "listening" || Status == "starting")) return;
                 StopLocked();
                 if (!Configured) { Status = "off"; return; }
-
-                string token = Store.Settings.DiscordBotToken.Trim();
-                string channel = Store.Settings.DiscordBotChannel.Trim();
+                runningKey = key;
                 http = new HttpClient();
                 try
                 {
@@ -77,6 +121,7 @@ namespace RobloxMultiHub
             try { if (http != null) http.Dispose(); } catch (Exception) { }
             cts = null;
             http = null;
+            runningKey = "";
         }
 
         static async Task Run(string channel, CancellationToken ct)
@@ -111,6 +156,7 @@ namespace RobloxMultiHub
             string lastId = "";
             try { lastId = await LatestId(c, channel, ct); }
             catch (Exception) { }
+            if (string.IsNullOrEmpty(lastId)) lastId = ((Util.NowMs() - 1420070400000L) << 22).ToString();   // "now" as a Discord ID
 
             while (!ct.IsCancellationRequested)
             {
@@ -126,8 +172,10 @@ namespace RobloxMultiHub
                     }
                     if ((int)r.StatusCode == 401) { Status = "bad token"; Log.Write("Discord bot: token rejected (401); stopping."); return; }
                     if ((int)r.StatusCode == 403) { Status = "no access"; Log.Write("Discord bot: no access to that channel (403). Invite the bot and give it Read/Send/Attach permissions."); await Task.Delay(PollMs * 3, ct); continue; }
+                    if ((int)r.StatusCode == 404) { Status = "no channel"; Log.Write("Discord bot: channel not found (404). Check the channel ID."); return; }
                     if (r.IsSuccessStatusCode)
                     {
+                        Status = "listening";
                         List<object> msgs = Json.Arr(Json.Parse(await r.Content.ReadAsStringAsync()));
                         // the API returns newest-first; walk oldest-first so lastId advances correctly
                         for (int i = msgs.Count - 1; i >= 0; i--)
@@ -138,7 +186,14 @@ namespace RobloxMultiHub
                             object author = Json.Get(m, "author");
                             if (Json.Bool(author, "bot")) continue;             // ignore bots (incl. ourselves)
                             if (Json.Str(author, "id") == botId) continue;
-                            await HandleMessage(c, channel, Json.Str(m, "content"), ct);
+                            // "@bot !status" works even without the Message Content intent
+                            string text = System.Text.RegularExpressions.Regex.Replace(Json.Str(m, "content"), "^\\s*<@[!&]?[0-9]+>", "").Trim();
+                            if (text.Length == 0 && !warnedEmpty && Json.Arr(Json.Get(m, "attachments")).Count == 0 && Json.Long(m, "type") == 0)
+                            {
+                                warnedEmpty = true;
+                                await PostText(c, channel, "I received a message but cannot read it. Switch ON **Message Content Intent** (Developer Portal > Bot), or mention me: `@bot !help`.", ct);
+                            }
+                            await HandleMessage(c, channel, text, ct);
                         }
                     }
                 }

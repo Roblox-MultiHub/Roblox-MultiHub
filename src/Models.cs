@@ -185,6 +185,8 @@ namespace RobloxMultiHub
 
         // Discord bot (opt-in): type a command in a channel to get a screenshot on demand. Needs a bot
         // token (treat like a password). The token is only ever sent to Discord. OFF by default.
+        public bool UpdateShield = false;
+        public string LoginBrowser = "Edge";          // Edge, Chrome or Default
         public bool DiscordBot = false;
         public string DiscordBotToken = "";
         public string DiscordBotChannel = "";       // the channel ID the bot watches

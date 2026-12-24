@@ -225,10 +225,32 @@ namespace RobloxMultiHub
                 "Create one for free: open the Discord Developer Portal (discord.com/developers/applications), click New Application, name it exactly \"Roblox MultiHub\" (that name is what shows after \"Playing\"), open it and copy the Application ID. Paste it here. For the little logo image, upload a picture under Rich Presence > Art Assets named exactly \"logo\". The ID is public - it is safe to share, unlike a bot token.",
                 Ui.Fld("Application ID", 120), tbDiscordAppId);
 
+            p.Section("Launching and login");
+            CheckBox chkShield = Ui.Chk("Update shield (Beta): stop Roblox's installer from closing my accounts", S.UpdateShield, null);
+            chkShield.CheckedChanged += delegate
+            {
+                if (loadingSettings) return;
+                Store.Settings.UpdateShield = chkShield.Checked; Store.SaveSettings();
+                if (chkShield.Checked) RobloxVersions.StartGuard();
+            };
+            p.Opt("MultiHub keeps its own Roblox copies per version.",
+                "Downloads the version each account needs into MultiHub's own folder and starts it directly. Roblox's installer is stopped while accounts are open. The first launch of a new version downloads a few hundred MB.",
+                chkShield);
+            ComboBox cbBrowser = new DarkCombo();
+            cbBrowser.DropDownStyle = ComboBoxStyle.DropDownList;
+            cbBrowser.Width = 180;
+            cbBrowser.Items.AddRange(new object[] { "Edge", "Chrome", "Default" });
+            cbBrowser.SelectedItem = S.LoginBrowser;
+            if (cbBrowser.SelectedIndex < 0) cbBrowser.SelectedIndex = 0;
+            cbBrowser.SelectedIndexChanged += delegate { Store.Settings.LoginBrowser = (string)cbBrowser.SelectedItem; Store.SaveSettings(); };
+            p.Opt("Browser used to log in.",
+                "Default = your Windows default browser when it is Chromium-based (Chrome, Edge, Brave, Opera, Vivaldi). Firefox is not supported yet. A clean temporary profile is used.",
+                Ui.Fld("Login browser", 120), cbBrowser);
+
             p.Section("Discord bot (remote control)");
             chkBot = Ui.Chk("Let me control the farm from a Discord channel", S.DiscordBot, null);
             p.Opt("Run your whole farm from Discord - even from your phone.",
-                "OFF by default. A webhook can only send messages, so taking commands needs a bot. Create one for free in the Discord Developer Portal (New Application > Bot > Reset Token > copy), paste the token below, and invite the bot to your server with the Read Messages, Read Message History, Send Messages and Attach Files permissions. MultiHub watches ONE channel; type !help there for the full list. Commands: !status, !shot, !launch <name|all>, !stop <name|all>, !relaunch <name|all>, !cap <MB|off>. It does not need the \"Message Content\" intent. The token is only ever sent to Discord and is stored locally - treat it like a password.\n\n"
+                "OFF by default. A webhook can only send messages, so taking commands needs a bot. Create one for free in the Discord Developer Portal (New Application > Bot > Reset Token > copy), paste the token below, and invite the bot to your server with the Read Messages, Read Message History, Send Messages and Attach Files permissions. MultiHub watches ONE channel; type !help there for the full list. Commands: !status, !shot, !launch <name|all>, !stop <name|all>, !relaunch <name|all>, !cap <MB|off>. IMPORTANT: on the Bot page, switch ON \"Message Content Intent\" (otherwise commands arrive empty; mentioning the bot also works). The token is only ever sent to Discord and is stored locally - treat it like a password.\n\n"
                 + "SAFETY: anyone who can post in that channel can launch/stop your accounts, so use a PRIVATE channel only you (or people you trust) can see. Commands never reveal your cookies or any account secret.",
                 chkBot);
             tbBotToken = Ui.Txt(330, S.DiscordBotToken);
@@ -261,6 +283,13 @@ namespace RobloxMultiHub
             tbBotToken.Leave += botChanged;
             tbBotChannel.Leave += botChanged;
             tbBotCmd.Leave += botChanged;
+
+            p.Opt("Check the connection.", "Checks token, channel, permissions and the Message Content Intent, and posts a test message.",
+                Ui.Btn("Test Discord bot", 160, async delegate
+                {
+                    botChanged(null, EventArgs.Empty);
+                    AddLog("Discord test: " + await DiscordBot.Test());
+                }, ""));
 
             p.Section("Security");
             lblStorage = Ui.Lbl("", "muted");

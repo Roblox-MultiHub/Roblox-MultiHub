@@ -375,6 +375,7 @@ namespace RobloxMultiHub
 
         public static bool RobloxUpdating()
         {
+            if (Store.Settings.UpdateShield) return false;   // own copies: the official installer does not matter
             // 1) the bootstrapper / installer process is running
             foreach (string name in new string[] { "RobloxPlayerLauncher", "RobloxPlayerInstaller", "RobloxPlayerLauncherBeta", "RobloxPlayerBootstrapper" })
             {
@@ -821,6 +822,17 @@ namespace RobloxMultiHub
                     if (nc != null) { a.Cookie = nc; Store.SaveAccounts(); log(who + "cookie refreshed."); }
                 }
 
+                // before the ticket: a first download can take minutes and tickets expire quickly
+                string own = null;
+                if (Store.Settings.UpdateShield)
+                {
+                    RobloxVersions.StartGuard();
+                    RobloxVersions.Launching = true;
+                    own = await RobloxVersions.Prepare(a, log);
+                    RobloxVersions.Launching = own != null;   // fallback: the official installer may need to run
+                }
+
+                if (Api.TicketWaitSeconds > 6) log(who + "waiting " + Api.TicketWaitSeconds + "s so Roblox does not refuse the logins...");
                 log(who + "requesting login ticket...");
                 TicketResult t = await Api.GetTicket(a.Cookie);
                 if (t.Ticket == null)
@@ -850,8 +862,8 @@ namespace RobloxMultiHub
                 if (!MultiInstance.Active && RobloxPids().Count > 0)
                     log(who + "WARNING: multi-instance is not active, so starting this will likely close your other Roblox windows.");
 
-                bool direct = Store.Settings.LaunchMethod != "Protocol";
-                string exe = FindRobloxExe();
+                bool direct = own != null || Store.Settings.LaunchMethod != "Protocol";
+                string exe = own ?? FindRobloxExe();
                 if (direct && exe == null) { log(who + "Roblox was not found. Install it from roblox.com (or switch the launch method to Protocol in Settings)."); return false; }
                 if (exe != null) WriteClientSettings(exe);
                 ApplyVolume(log);
@@ -998,6 +1010,7 @@ namespace RobloxMultiHub
                 if (guard != null) { guard.Dispose(); ApplyFpsCap(log); }
                 return false;
             }
+            finally { RobloxVersions.Launching = false; }
         }
 
         // ---------- watcher: relaunch accounts whose Roblox window disappeared ----------

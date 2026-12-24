@@ -2,6 +2,29 @@
 
 All notable changes to Roblox MultiHub. Newest first. Versions link to their release.
 
+## [v1.4.8](https://github.com/Roblox-MultiHub/Roblox-MultiHub/releases/tag/v1.4.8)
+
+Mostly a stability update — logging in and launching are smoother, and your account list is much better protected.
+
+**New**
+- **Update shield (Beta, off by default).** Keeps its own Roblox copy per version and blocks the installer, so a Roblox update can't disturb your setup.
+- **Pick your login browser** — Edge, Chrome or your default browser (Firefox isn't supported).
+- **Discord bot improvements** — clearer guidance on the Message Content Intent, a test button, `@bot` commands, channel links are now allowed, and old commands are no longer re-run.
+
+**Login & accounts**
+- **403 errors now show the right reason** instead of almost always saying "locked".
+- **More retries and a bit more time between login requests**, so fewer logins fail.
+
+**Launching**
+- Starting two accounts at once **no longer breaks each other's download**.
+- **TLS 1.2 is set right at startup** — fixes connection / SSL errors (including the in-app update check).
+
+**Account list safety**
+- If your account list is empty or corrupted, the app now offers to **restore it from a backup**.
+- Empty lists are **no longer saved as a backup**, and the largest backup is kept.
+- **Safer saving** via `accounts.dat.bak`.
+- A clearer message when the list **starts empty**.
+
 ## [v1.4.7](https://github.com/Roblox-MultiHub/Roblox-MultiHub/releases/tag/v1.4.7)
 
 - **Lower CPU use while idle.** The GPU usage meter used to keep a background sampler polling Windows' performance counters every few seconds for as long as MultiHub was open — even with no Roblox running — which showed up as steady CPU use when the app was just sitting in the tray. It now runs only while you actually have Roblox clients open and shuts down when the last one closes, so an idle MultiHub drops back to near-zero CPU. No change to the numbers shown while accounts are running.

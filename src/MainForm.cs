@@ -904,6 +904,7 @@ namespace RobloxMultiHub
             StartMemOnLaunch();
             DiscordBot.CommandRunner = RunBotCommand;
             DiscordBot.Apply();
+            if (Store.Settings.UpdateShield) RobloxVersions.StartGuard();
             if (Store.Settings.CheckLoginsAtStartup) CheckLoginsOnStartup();
             if (Store.Settings.CheckUpdates) CheckUpdatesOnStartup();
             if (!string.IsNullOrEmpty(Store.Settings.StartupPreset)) RunStartupPreset();
@@ -1256,7 +1257,7 @@ namespace RobloxMultiHub
         void BuildMenus()
         {
             addMenu = Ui.Menu();
-            addMenu.Items.Add(Ui.Item("Log in with a browser (Edge / Chrome)...", delegate { AddByBrowser(); }));
+            addMenu.Items.Add(Ui.Item("Log in with a browser...", delegate { AddByBrowser(); }));
             addMenu.Items.Add(Ui.Item("Add several with username:password...", delegate { AddSeveralByBrowser(); }));
             addMenu.Items.Add(Ui.Item("Paste cookie(s)...", delegate { AddByPaste(); }));
             addMenu.Items.Add(Ui.Item("Import cookies from a file...", delegate { AddByFile(); }));

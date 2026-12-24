@@ -75,9 +75,49 @@ namespace RobloxMultiHub
 
         public static bool AccountsFileIsPasswordProtected()
         {
-            if (!File.Exists(AccountsPath)) return false;
-            byte[] b = File.ReadAllBytes(AccountsPath);
-            return b.Length > 0 && b[0] == (byte)'P';
+            string path = AccountsPath;
+            if (!File.Exists(path) || new FileInfo(path).Length < 2) path = Backups().LastOrDefault();   // damaged: ask the backups
+            if (path == null) return false;
+            using (FileStream f = File.OpenRead(path)) return f.ReadByte() == 'P';
+        }
+
+        static string[] Backups()
+        {
+            if (!Directory.Exists(BackupDir)) return new string[0];
+            string[] all = Directory.GetFiles(BackupDir, "accounts_*.dat");
+            Array.Sort(all);
+            return all;
+        }
+
+        // Newest backup that can be read and actually contains accounts, or null.
+        public static string FindBackup(string password, out int count)
+        {
+            count = 0;
+            foreach (string b in Backups().Reverse<string>())
+            {
+                try
+                {
+                    AccountFile f = Json.From<AccountFile>(Decrypt(File.ReadAllBytes(b), password));
+                    if (f == null || f.Accounts == null || f.Accounts.Count == 0) continue;
+                    count = f.Accounts.Count;
+                    return b;
+                }
+                catch (Exception) { }
+            }
+            return null;
+        }
+
+        static void KeepOldFile()
+        {
+            if (File.Exists(AccountsPath)) File.Copy(AccountsPath, AccountsPath + ".old_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+        }
+
+        public static string Restore(string backup, string password)
+        {
+            try { KeepOldFile(); File.Copy(backup, AccountsPath, true); }
+            catch (Exception ex) { Log.Error("Restore", ex); return ex.Message; }
+            Log.Write("Accounts restored from " + Path.GetFileName(backup));
+            return LoadAccounts(password);
         }
 
         // Returns null on success, otherwise a human readable error.
@@ -101,8 +141,9 @@ namespace RobloxMultiHub
                 Backup();
                 return null;
             }
-            catch (CryptographicException)
+            catch (CryptographicException ex)
             {
+                Log.Write("Accounts file could not be decrypted: " + ex.Message);
                 if (password != null) return "Wrong password (or the file is damaged).";
                 return "This accounts file could not be decrypted. It was probably created by a different Windows user or PC.";
             }
@@ -115,7 +156,7 @@ namespace RobloxMultiHub
 
         public static void StartFresh()
         {
-            try { if (File.Exists(AccountsPath)) File.Copy(AccountsPath, AccountsPath + ".old", true); }
+            try { KeepOldFile(); }
             catch (Exception) { }
             Accounts = new List<Account>();
             Password = null;
@@ -140,23 +181,36 @@ namespace RobloxMultiHub
         {
             try
             {
-                if (!File.Exists(AccountsPath)) return;
+                // an empty list is never backed up: it would push the good backups out
+                if (!File.Exists(AccountsPath) || Accounts.Count == 0) return;
                 Directory.CreateDirectory(BackupDir);
                 string name = "accounts_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".dat";
                 File.Copy(AccountsPath, Path.Combine(BackupDir, name), true);
-                string[] all = Directory.GetFiles(BackupDir, "accounts_*.dat");
-                Array.Sort(all);
-                for (int i = 0; i < all.Length - 10; i++) File.Delete(all[i]);
+                string[] all = Backups();
+                string largest = all.OrderByDescending(x => new FileInfo(x).Length).ThenByDescending(x => x).First();
+                int extra = all.Length - 10;
+                foreach (string old in all)
+                {
+                    if (extra <= 0) break;
+                    if (old == largest) continue;          // the fullest backup is always kept
+                    File.Delete(old);
+                    extra--;
+                }
             }
-            catch (Exception) { }
+            catch (Exception ex) { Log.Error("Backup", ex); }
         }
 
+        // Write to disk first, then swap in one step, so a crash or power cut cannot leave half a file.
         static void AtomicWrite(string path, byte[] data)
         {
             string tmp = path + ".tmp";
-            File.WriteAllBytes(tmp, data);
-            File.Copy(tmp, path, true);
-            File.Delete(tmp);
+            using (FileStream f = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+            {
+                f.Write(data, 0, data.Length);
+                f.Flush(true);
+            }
+            if (File.Exists(path)) File.Replace(tmp, path, path + ".bak");
+            else File.Move(tmp, path);
         }
 
         static byte[] Rand(int n)

@@ -113,14 +113,39 @@ namespace RobloxMultiHub
             }
         }
 
-        // POST that transparently handles Roblox's CSRF handshake (first try -> 403 + token, second try works).
+        // A 403 can mean several things. Only a moderation message means the account itself is blocked.
+        static bool IsChallenge(ApiResult r)
+        {
+            return r.Header("rblx-challenge-type").Length > 0 || r.Body.IndexOf("Challenge is required", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        static bool IsModerated(ApiResult r)
+        {
+            return r.Body.IndexOf("moderat", StringComparison.OrdinalIgnoreCase) >= 0 || r.Body.IndexOf("banned", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        static string Reason(ApiResult r)
+        {
+            try { foreach (object e in Json.Arr(Json.Get(Json.Parse(r.Body), "errors"))) return Json.Str(e, "message"); }
+            catch (Exception) { }
+            return "no reason given";
+        }
+
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Tokens =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
+
+        // POST with Roblox's CSRF handshake. The token is remembered per cookie, so fewer requests are needed.
         static async Task<ApiResult> PostCsrf(string url, string cookie, string body, Dictionary<string, string> extra)
         {
-            ApiResult r = await Req(HttpMethod.Post, url, cookie, body, null, extra);
-            if ((int)r.Status == 403)
+            string key = cookie ?? "", token;
+            Tokens.TryGetValue(key, out token);
+            ApiResult r = await Req(HttpMethod.Post, url, cookie, body, token, extra);
+            for (int i = 0; i < 2 && (int)r.Status == 403 && !IsChallenge(r); i++)
             {
-                string token = r.Header("x-csrf-token");
-                if (!string.IsNullOrEmpty(token)) r = await Req(HttpMethod.Post, url, cookie, body, token, extra);
+                token = r.Header("x-csrf-token");
+                if (string.IsNullOrEmpty(token)) break;
+                Tokens[key] = token;
+                r = await Req(HttpMethod.Post, url, cookie, body, token, extra);
             }
             return r;
         }
@@ -142,7 +167,12 @@ namespace RobloxMultiHub
             {
                 ApiResult r = await Req(HttpMethod.Get, "https://users.roblox.com/v1/users/authenticated", cookie, null, null, null);
                 if (r.Status == HttpStatusCode.Unauthorized) { u.Error = "Cookie expired or invalid"; return u; }
-                if ((int)r.Status == 403) { u.Locked = true; u.Error = "Account locked or blocked by Roblox (HTTP 403)"; return u; }
+                if ((int)r.Status == 403)
+                {
+                    u.Locked = IsModerated(r);
+                    u.Error = u.Locked ? "Account banned or moderated by Roblox (HTTP 403)" : "HTTP 403: " + Reason(r);
+                    return u;
+                }
                 if ((int)r.Status == 429) { u.Error = "Rate limited (HTTP 429) - try again in a minute"; return u; }
                 if (!r.Ok) { u.Error = "HTTP " + (int)r.Status; return u; }
                 object j = Json.Parse(r.Body);
@@ -156,6 +186,10 @@ namespace RobloxMultiHub
             return u;
         }
 
+        // Login tickets are spaced out: many in a short time from one PC makes Roblox refuse them.
+        static DateTime nextTicket = DateTime.MinValue;
+        public static int TicketWaitSeconds { get { return Math.Max(0, (int)Math.Ceiling((nextTicket - DateTime.UtcNow).TotalSeconds)); } }
+
         public static async Task<TicketResult> GetTicket(string cookie)
         {
             TicketResult t = new TicketResult();
@@ -164,13 +198,29 @@ namespace RobloxMultiHub
                 Dictionary<string, string> hdr = new Dictionary<string, string>();
                 hdr["Referer"] = "https://www.roblox.com/games/4924922222/Brookhaven-RP";
                 hdr["Origin"] = "";                         // like Roblox Account Manager: no Origin header on the ticket request
-                ApiResult r = await PostCsrf("https://auth.roblox.com/v1/authentication-ticket/", cookie, "", hdr);
-                if (r.Status == HttpStatusCode.Unauthorized) { t.Unauthorized = true; t.Error = "cookie expired or invalid (HTTP 401)"; return t; }
-                if ((int)r.Status == 403) { t.Locked = true; t.Error = "account locked or blocked by Roblox (HTTP 403)"; return t; }
-                if ((int)r.Status == 429) { t.Error = "rate limited by Roblox (HTTP 429) - wait a bit and retry"; return t; }
-                string ticket = r.Header("rbx-authentication-ticket");
-                if (!r.Ok || string.IsNullOrEmpty(ticket)) { t.Error = "no authentication ticket received (HTTP " + (int)r.Status + ")"; return t; }
-                t.Ticket = ticket;
+                for (int attempt = 0; ; attempt++)
+                {
+                    while (DateTime.UtcNow < nextTicket) await Task.Delay(500);
+                    nextTicket = DateTime.UtcNow.AddSeconds(5);
+                    ApiResult r = await PostCsrf("https://auth.roblox.com/v1/authentication-ticket/", cookie, "", hdr);
+                    int code = (int)r.Status;
+                    if (code == 401) { t.Unauthorized = true; t.Error = "cookie expired or invalid (HTTP 401)"; return t; }
+                    if (code == 403 && IsModerated(r)) { t.Locked = true; t.Error = "account banned or moderated by Roblox (HTTP 403)"; return t; }
+                    if (code == 403 && IsChallenge(r))
+                    {
+                        nextTicket = DateTime.UtcNow.AddSeconds(60);
+                        t.Error = "Roblox asks for a verification (" + r.Header("rblx-challenge-type") + ", HTTP 403). This does not mean the account is locked. "
+                            + "Log this account in again with 'Log in with a browser', complete the check, and launch with a longer pause between accounts.";
+                        return t;
+                    }
+                    if ((code == 403 || code == 429) && attempt < 2) { nextTicket = DateTime.UtcNow.AddSeconds(attempt == 0 ? 8 : 20); continue; }
+                    if (code == 429) { nextTicket = DateTime.UtcNow.AddSeconds(60); t.Error = "rate limited by Roblox (HTTP 429) - wait a few minutes"; return t; }
+                    if (code == 403) { t.Error = "Roblox refused the login (HTTP 403: " + Reason(r) + "). Turn off any VPN/proxy, or log this account in again."; return t; }
+                    string ticket = r.Header("rbx-authentication-ticket");
+                    if (!r.Ok || string.IsNullOrEmpty(ticket)) { t.Error = "no authentication ticket received (HTTP " + code + ")"; return t; }
+                    t.Ticket = ticket;
+                    return t;
+                }
             }
             catch (Exception ex) { t.Error = ex.Message; }
             return t;
