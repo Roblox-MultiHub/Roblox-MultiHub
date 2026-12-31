@@ -49,6 +49,7 @@ namespace RobloxMultiHub
             }
             catch (Exception ex) { Log.Error("LoadSettings", ex); }
             if (Settings.Layout == null) Settings.Layout = new LayoutSettings();
+            if (Settings.DesktopSlots == null) Settings.DesktopSlots = new List<string>();
             if (Settings.Groups == null) Settings.Groups = new List<string>();
             if (Settings.Recent == null) Settings.Recent = new List<GameEntry>();
             if (Settings.Pinned == null) Settings.Pinned = new List<PinnedRect>();
@@ -69,8 +70,21 @@ namespace RobloxMultiHub
 
         public static void SaveSettings()
         {
-            try { AtomicWrite(SettingsPath, Encoding.UTF8.GetBytes(Json.To(Settings))); }
+            try { WriteSettings(); }
             catch (Exception ex) { Log.Error("SaveSettings", ex); }
+        }
+
+        static void WriteSettings()
+        {
+            AtomicWrite(SettingsPath, Encoding.UTF8.GetBytes(Json.To(Settings)));
+        }
+
+        internal static void SaveDesktopSlots(List<string> assignments)
+        {
+            List<string> previous = Settings.DesktopSlots;
+            Settings.DesktopSlots = new List<string>(assignments);
+            try { WriteSettings(); }
+            catch { Settings.DesktopSlots = previous; throw; }
         }
 
         public static bool AccountsFileIsPasswordProtected()

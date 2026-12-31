@@ -29,10 +29,8 @@ namespace RobloxMultiHub
         {
             Panel page = NewPage("Launch");
             PageBuilder p = new PageBuilder(page, PageW);
-            p.Title("Launch / Join", "Choose where the selected accounts go, then press Launch.");
-
-            lblLaunchSel = Ui.Lbl("Selected accounts: none - click accounts on the left (Ctrl / Shift for several).", "warn");
-            p.Row(lblLaunchSel);
+            p.Title("Launch / Join", "Set a destination below, then launch a desktop group or your manual selection.");
+            BuildDesktopLaunch(p);
 
             p.Section("Where should they go?");
 
@@ -97,13 +95,16 @@ namespace RobloxMultiHub
                 "Copies the Place ID (and Job ID, if 'specific server' is chosen) above into the game field of every selected account, so 'Launch selected' can send every account to its own favourite game later.",
                 Ui.Btn("Save to selected accounts", 200, delegate { SaveToSelected(); }, ""));
 
-            p.Section("Go");
+            p.Section("Manual launch");
+            lblLaunchSel = Ui.Lbl("Select accounts on the left for manual launch.", "warn");
+            lblLaunchSel.UseMnemonic = false;
+            p.Row(lblLaunchSel);
             btnLaunch = Ui.Btn("Launch selected", 150, delegate { LaunchSelected(); }, "primary");
             btnLaunchAll = Ui.Btn("Launch all listed", 150, delegate { LaunchAllListed(); }, "");
             btnStop = Ui.Btn("Stop", 80, delegate { StopLaunch(); }, "danger");
             btnStop.Enabled = false;
             p.Opt("Starts the accounts one after another.",
-                "'Launch selected' starts the accounts you clicked, 'Launch all listed' starts every account that is visible in the list (respects search and group filter), 'Stop' cancels a running sequence after the current account.\n\nTurn multi-instance on first (top right). Windows are NOT moved unless you use the Layout page - auto-capture is off by default.",
+                "'Launch selected' starts the accounts you clicked. 'Launch all listed' uses the visible account list. Neither depends on the desktop picker above. 'Stop' ends the sequence after the current account.",
                 btnLaunch, btnLaunchAll, btnStop);
 
             UpdateLaunchModeUi();
@@ -398,6 +399,7 @@ namespace RobloxMultiHub
             if (btnLaunch != null) btnLaunch.Enabled = !on;
             if (btnLaunchAll != null) btnLaunchAll.Enabled = !on;
             if (btnStop != null) btnStop.Enabled = on;
+            RefreshDesktopPicker();
         }
 
         void StopLaunch()
@@ -405,9 +407,10 @@ namespace RobloxMultiHub
             if (launchCts != null) { launchCts.Cancel(); AddLog("Stopping after the current account..."); }
         }
 
-        async void StartLaunch(List<Account> accs)
+        async void StartLaunch(List<Account> accs, int desktopNumber = 0)
         {
             if (launching) { AddLog("A launch is already running. Press Stop to cancel it."); return; }
+            launchingDesktop = desktopNumber;
             SetLaunching(true);
             try
             {
@@ -422,7 +425,12 @@ namespace RobloxMultiHub
                 if (spec != null) await RunLaunch(accs, spec, true);
             }
             catch (Exception ex) { Log.Error("StartLaunch", ex); AddLog("Launch failed: " + ex.Message); }
-            SetLaunching(false);
+            finally
+            {
+                launchingDesktop = 0;
+                launchCts = null;
+                SetLaunching(false);
+            }
         }
 
         // Used by the Servers page: put the selected accounts into one exact server.
@@ -493,7 +501,9 @@ namespace RobloxMultiHub
         {
             launchCts = new CancellationTokenSource();
             CancellationToken ct = launchCts.Token;
+            UpdateDesktopLaunchInfo();
             int delay = Math.Max(0, Store.Settings.LaunchDelaySec);
+            int started = 0;
             AddLog("Launching " + accs.Count + " account(s): " + spec.Describe());
             if (spec.PlaceId > 0) AddRecent(spec.PlaceId);
             try
@@ -502,6 +512,7 @@ namespace RobloxMultiHub
                 {
                     if (ct.IsCancellationRequested) break;
                     Account acc = accs[i];
+                    if (!StillQueuedForDesktop(acc)) continue;
                     Launcher.BreakerClear(acc);     // a launch you started yourself resets its crash breaker
                     LaunchSpec per = ((allowSaved && Store.Settings.UseSavedPerAccount) ? ApplySaved(acc, spec) : spec).Copy();
                     // A saved new-style share link needs resolving with this account's login before we can join it.
@@ -517,7 +528,9 @@ namespace RobloxMultiHub
                         for (int w = 0; w < 720 && Launcher.RobloxUpdating() && !ct.IsCancellationRequested; w++)
                             await Task.Delay(500, ct);
                     }
-                    await Launcher.LaunchAsync(acc, per, AddLog);
+                    if (ct.IsCancellationRequested) break;
+                    if (!StillQueuedForDesktop(acc)) continue;
+                    if (await Launcher.LaunchAsync(acc, per, AddLog)) started++;
                     UpdateStatusCells();
                     if (i < accs.Count - 1 && !ct.IsCancellationRequested) await Task.Delay(delay * 1000, ct);
                 }
@@ -527,7 +540,7 @@ namespace RobloxMultiHub
             launchCts = null;
             AddLog(cancelled ? "Launch cancelled." : "Launch sequence finished.");
             if (!cancelled && Store.Settings.WebhookBatch)
-                Webhook.Send("Launch finished", "Started " + accs.Count + " account(s): " + spec.Describe(), Webhook.Green);
+                Webhook.Send("Launch finished", "Started " + started + " account(s): " + spec.Describe(), Webhook.Green);
         }
 
         // ================= Discord bot: remote control =================

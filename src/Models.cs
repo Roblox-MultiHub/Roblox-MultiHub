@@ -59,6 +59,8 @@ namespace RobloxMultiHub
 
     public class LayoutSettings
     {
+        // Opt in before creating desktops or moving windows in Task View.
+        public bool UseDesktopGrid = false;
         public string Mode = "Auto";        // Auto | Grid | FixedSize
         public int Rows = 0;
         public int Cols = 0;
@@ -159,6 +161,9 @@ namespace RobloxMultiHub
         public List<string> Groups = new List<string>();
         public List<GameEntry> Recent = new List<GameEntry>();
         public List<PinnedRect> Pinned = new List<PinnedRect>();
+        // Slot index = desktop ordinal * 4 + grid cell. Local account IDs only.
+        // Kept outside presets so starting a different preset cannot reshuffle groups.
+        public List<string> DesktopSlots = new List<string>();
         public LayoutSettings Layout = new LayoutSettings();
         public List<Preset> Presets = new List<Preset>();
         public string StartupPreset = "";           // name of the preset that runs when the app starts, "" = none

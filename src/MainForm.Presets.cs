@@ -267,7 +267,7 @@ namespace RobloxMultiHub
             sb.AppendLine("Graphics preset:    " + (s.Gfx == null ? "Default" : s.Gfx.Preset));
             sb.AppendLine("CPU priority:       " + s.Priority);
             sb.AppendLine("Launch method:      " + s.LaunchMethod + ",  " + s.LaunchDelaySec + " s between accounts");
-            sb.AppendLine("Layout:             " + L.Mode + (L.Mode == "Grid" ? " " + L.Rows + " x " + L.Cols : "") + ",  scale " + L.Scale + "%,  gap " + L.Gap + ",  margin " + L.Margin
+            sb.AppendLine("Layout:             " + (L.UseDesktopGrid ? "Virtual desktops 2 x 2" : L.Mode + (L.Mode == "Grid" ? " " + L.Rows + " x " + L.Cols : "")) + ",  scale " + L.Scale + "%,  gap " + L.Gap + ",  margin " + L.Margin
                 + (L.Borderless ? ",  borderless" : "") + (L.AlwaysOnTop ? ",  always on top" : "") + (L.AutoCapture ? ",  auto-capture" : ""));
             sb.AppendLine("Auto-relaunch:      " + (s.AutoRelaunch ? "on" : "off"));
             Dialogs.ShowText(this, "Preset - " + pr.Name, sb.ToString());
@@ -454,6 +454,10 @@ namespace RobloxMultiHub
                 r.Include = e.Include;
             }
             winRows = winRows.OrderBy(r => rank.ContainsKey(r) ? rank[r] : 100000 + winRows.IndexOf(r)).ToList();
+
+            // A desktop grid is authoritative even when the preset also contains
+            // absolute positions saved on a different monitor or desktop.
+            if (Store.Settings.Layout.UseDesktopGrid) { ArrangeNow(); return; }
 
             List<MonitorDesc> mons = WindowLayout.GetMonitors();
             List<KeyValuePair<WinRow, PresetEntry>> exact = new List<KeyValuePair<WinRow, PresetEntry>>();

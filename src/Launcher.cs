@@ -801,10 +801,16 @@ namespace RobloxMultiHub
             return sb.ToString();
         }
 
+        // The desktop grid waits for the account-to-window association even
+        // when Update Shield is off. This is independent of the updater flag.
+        static int pendingClients;
+        internal static bool IdentifyingClient { get { return pendingClients > 0; } }
+
         public static async Task<bool> LaunchAsync(Account a, LaunchSpec spec, Action<string> log)
         {
             string who = "[" + AppState.Name(a) + "] ";
             FpsGuard guard = null;
+            bool awaitingClient = false;
             try
             {
                 if (string.IsNullOrEmpty(a.Cookie)) { log(who + "has no cookie saved."); return false; }
@@ -878,6 +884,8 @@ namespace RobloxMultiHub
                 long launchTime = Util.NowMs();
                 string url = PlaceLauncherUrl(spec, a.TrackerId);
 
+                awaitingClient = true;
+                System.Threading.Interlocked.Increment(ref pendingClients);
                 try
                 {
                     if (direct)
@@ -988,6 +996,8 @@ namespace RobloxMultiHub
                 inst.Started = DateTime.Now;
                 inst.Spec = spec.Copy();
                 Instances.Add(inst);
+                awaitingClient = false;
+                System.Threading.Interlocked.Decrement(ref pendingClients);
                 ApplyPriority(pid, false);
                 log(who + "started (PID " + pid + ").");
                 if (guard != null)
@@ -1010,7 +1020,11 @@ namespace RobloxMultiHub
                 if (guard != null) { guard.Dispose(); ApplyFpsCap(log); }
                 return false;
             }
-            finally { RobloxVersions.Launching = false; }
+            finally
+            {
+                if (awaitingClient) System.Threading.Interlocked.Decrement(ref pendingClients);
+                RobloxVersions.Launching = false;
+            }
         }
 
         // ---------- watcher: relaunch accounts whose Roblox window disappeared ----------

@@ -13,6 +13,7 @@ namespace RobloxMultiHub
         public WinInfo Info;
         public bool Include = true;
         public Rectangle? Pin;
+        public int DesktopSlot = -1;
     }
 
     public partial class MainForm
@@ -28,6 +29,7 @@ namespace RobloxMultiHub
         ListView lvWins;
         Label lblWinInfo;
         Label lblMinInfo;
+        Control remeasureButton;
 
         List<MonitorDesc> monitors = new List<MonitorDesc>();
         List<WinRow> winRows = new List<WinRow>();
@@ -48,7 +50,7 @@ namespace RobloxMultiHub
             loadingLayout = true;
             Panel page = NewPage("Layout");
             PageBuilder p = new PageBuilder(page, PageW);
-            p.Title("Windows && Layout", "Spread your Roblox windows over the screen.");
+            p.Title("Windows && Layout", "Arrange Roblox windows on a monitor or across Windows virtual desktops.");
 
             // ---- preview ----
             p.Section("Preview");
@@ -60,8 +62,11 @@ namespace RobloxMultiHub
             lblMinInfo = Ui.Lbl("", "muted");
             lblMinInfo.AutoSize = false;
             lblMinInfo.Size = new Size(380, 34);
-            p.RowTip("Roblox normally refuses to go below about 816 x 638. The app resizes windows without letting Roblox answer with that minimum (the same trick as a standalone resize tool), so windows can be any size.\n\nIf a window still refuses, the app removes its border. Only if even that fails does it measure the smallest size and, when your screen is too small for that many windows, stack them with overlap so each window's corner stays visible.",
-                lblMinInfo, Ui.Btn("Re-measure", 100, delegate { Remeasure(); }, ""));
+            remeasureButton = Ui.Btn("Re-measure", 100, delegate { Remeasure(); }, "");
+            Ui.Tips.SetToolTip(remeasureButton, "Reset the stored minimum size for the single-desktop layout.");
+            p.Row(lblMinInfo, remeasureButton);
+
+            BuildDesktopControls(p, L);
 
             // ---- screen ----
             p.Section("Screen");
@@ -79,7 +84,7 @@ namespace RobloxMultiHub
                 chkWork);
 
             // ---- mode ----
-            p.Section("Layout mode");
+            p.Section("Single desktop layout");
             rbAuto = Ui.Rad("Automatic grid  (default)", L.Mode != "Grid" && L.Mode != "FixedSize", null);
             p.Opt("Automatic rows and columns.",
                 "Picks rows and columns from the number of windows and your screen shape: 2 windows = side by side, 4 = 2x2, 6 = 3x2, 9 = 3x3. Every window gets the same share of the screen.\n\nIf Roblox's minimum window size does not allow that, the windows overlap neatly instead (the preview shows it).",
@@ -164,17 +169,18 @@ namespace RobloxMultiHub
                 if (loadingLayout) return;
                 Store.Settings.Layout.SortMode = SortModeKeys[Math.Max(0, cbSortMode.SelectedIndex)];
                 Store.SaveSettings();
+                RequestDesktopLayout();
                 RefreshWindowList();
                 Anim.Go("winsnudge", 170, delegate(float e) { lvWins.Padding = new Padding(0, (int)((1f - e) * 10), 0, 0); }, null);
             };
             p.Opt("Moves every window into the layout.",
                 "'Arrange now' applies the layout. 'Refresh list' reads the running windows again. 'Restore borders' brings back title bars removed by the borderless option.\n\n"
-                + "Sort Mode fixes the order the grid is filled in: 'Manual' keeps the order of the list (move rows up/down yourself), 'Account name' sorts by account (account1, account3, account10 - digits count as numbers), 'PID' sorts by process id, lowest first. Windows without an account name go last.",
+                + "Sort Mode controls how empty slots are filled. Assigned accounts keep their positions. 'Manual' keeps the list order, 'Account name' sorts by name and 'PID' by process id.",
                 Ui.Btn("Arrange now", 130, delegate { ArrangeNow(); }, "primary"),
                 Ui.Btn("Refresh list", 110, delegate { RefreshWindowList(); }, ""),
                 Ui.Btn("Restore borders", 130, delegate { WindowLayout.RestoreBorders(); AddLog("Window borders restored."); }, ""),
                 cbSortMode);
-            p.RowTip("The order of this list decides which window gets which grid cell (left to right, top to bottom). 'Include / exclude' (or a double-click) takes a window out of the grid. 'Pin' places one window at an exact position and size and remembers it for that account. A line without a title is a Roblox process that has not opened its window yet, or a background process.",
+            p.RowTip("The list order fills unassigned cells. Use Assign accounts to move a reserved account. 'Include / exclude' (or a double-click) takes a window out of the grid. 'Pin' places one window at an exact position and size and remembers it for that account. A line without a title is a Roblox process that has not opened its window yet, or a background process.",
                 Ui.Btn("Move up", 78, delegate { MoveRow(-1); }, ""),
                 Ui.Btn("Move down", 90, delegate { MoveRow(1); }, ""),
                 Ui.Btn("Include / exclude", 130, delegate { ToggleInclude(); }, ""),
@@ -187,6 +193,7 @@ namespace RobloxMultiHub
                 Ui.Btn("Close ALL Roblox", 130, delegate { CloseAllRoblox(); }, "danger"));
 
             EventHandler changed = delegate { OnLayoutChanged(); };
+            chkDesktopGrid.CheckedChanged += changed;
             cbMonitor.SelectedIndexChanged += changed;
             chkWork.CheckedChanged += changed;
             rbAuto.CheckedChanged += changed;
@@ -217,6 +224,8 @@ namespace RobloxMultiHub
         {
             if (loadingLayout) return;
             LayoutSettings L = Store.Settings.Layout;
+            if (!L.UseDesktopGrid) L.AutoCapture = chkAuto.Checked;
+            L.UseDesktopGrid = chkDesktopGrid.Checked;
             L.Mode = rbGrid.Checked ? "Grid" : (rbFixed.Checked ? "FixedSize" : "Auto");
             L.Rows = (int)numRows.Value;
             L.Cols = (int)numCols.Value;
@@ -230,12 +239,12 @@ namespace RobloxMultiHub
             L.Borderless = chkBorderless.Checked;
             L.AlwaysOnTop = chkTop.Checked;
             L.LabelTitles = chkTitles.Checked;
-            L.AutoCapture = chkAuto.Checked;
             L.AutoCaptureDelayMs = (int)numAutoDelay.Value;
             L.Hotkeys = chkHotkeys.Checked;
             if (cbMonitor.SelectedIndex >= 0 && cbMonitor.SelectedIndex < monitors.Count) L.Monitor = monitors[cbMonitor.SelectedIndex].Device;
             Store.SaveSettings();
             UpdateLayoutEnabled();
+            RequestDesktopLayout();
             RegisterHotkeys();
             UpdateMinInfo();
             previewPanel.Invalidate();
@@ -251,6 +260,7 @@ namespace RobloxMultiHub
             foreach (MonitorDesc m in monitors) cbMonitor.Items.Add(m.Label);
             cbMonitor.SelectedIndex = Math.Max(0, monitors.IndexOf(WindowLayout.PickMonitor(monitors, L.Monitor)));
             chkWork.Checked = L.UseWorkArea;
+            chkDesktopGrid.Checked = L.UseDesktopGrid;
             rbGrid.Checked = L.Mode == "Grid";
             rbFixed.Checked = L.Mode == "FixedSize";
             rbAuto.Checked = L.Mode != "Grid" && L.Mode != "FixedSize";
@@ -270,6 +280,7 @@ namespace RobloxMultiHub
             chkHotkeys.Checked = L.Hotkeys;
             loadingLayout = false;
             UpdateLayoutEnabled();
+            RequestDesktopLayout();
             RegisterHotkeys();
             UpdateMinInfo();
             previewPanel.Invalidate();
@@ -277,13 +288,22 @@ namespace RobloxMultiHub
 
         void UpdateLayoutEnabled()
         {
-            numRows.Enabled = rbGrid.Checked;
-            numCols.Enabled = rbGrid.Checked;
-            numFixW.Enabled = rbFixed.Checked;
-            numFixH.Enabled = rbFixed.Checked;
-            numScale.Enabled = !rbFixed.Checked;
-            chkStretch.Enabled = !rbFixed.Checked;
+            bool multi = chkDesktopGrid.Checked;
+            remeasureButton.Visible = !multi;
+            rbAuto.Enabled = rbGrid.Enabled = rbFixed.Enabled = !multi;
+            numRows.Enabled = numCols.Enabled = !multi && rbGrid.Checked;
+            numFixW.Enabled = numFixH.Enabled = !multi && rbFixed.Checked;
+            numScale.Enabled = multi || !rbFixed.Checked;
+            chkStretch.Enabled = !multi && !rbFixed.Checked;
+            chkAuto.Enabled = !multi;
+            bool wasLoading = loadingLayout;
+            loadingLayout = true;
+            chkAuto.Checked = multi || Store.Settings.Layout.AutoCapture;
+            loadingLayout = wasLoading;
             numAutoDelay.Enabled = chkAuto.Checked;
+            if (!multi) DesktopStatus("Off. The regular layout settings below are active.", false);
+            else if (lblDesktopStatus.Text.Length == 0 || lblDesktopStatus.Text.StartsWith("Off."))
+                DesktopStatus("Automatic layout is on. Missing desktops will be created as needed.", false);
         }
 
         MonitorDesc CurrentMonitor()
@@ -300,6 +320,7 @@ namespace RobloxMultiHub
             if (monitors.Count == 0) return;
             MonitorDesc mon = WindowLayout.PickMonitor(monitors, Store.Settings.Layout.Monitor);
             LayoutSettings L = Store.Settings.Layout;
+            if (L.UseDesktopGrid) { PaintDesktopGrid(g, mon, L); return; }
             Rectangle full = mon.Bounds;
             Rectangle area = mon.Bounds;      // the preview is a schematic: cells fill the whole screen,
                                                // never the taskbar-inset work area (that left a dead band)
@@ -351,6 +372,11 @@ namespace RobloxMultiHub
         {
             if (lblMinInfo == null) return;
             LayoutSettings L = Store.Settings.Layout;
+            if (L.UseDesktopGrid)
+            {
+                lblMinInfo.Text = "Win + Tab opens Task View. Switch with Win + Ctrl + Left or Right.";
+                return;
+            }
             if (L.MinW <= 0 || L.MinH <= 0)
             {
                 lblMinInfo.Text = "Windows can be resized freely: Roblox's minimum size is bypassed (measured when you arrange).";
@@ -395,7 +421,16 @@ namespace RobloxMultiHub
             foreach (WinRow old in winRows)
             {
                 WinInfo w = now.FirstOrDefault(x => x.Pid == old.Info.Pid);
-                if (w != null) { old.Info = w; keep.Add(old); }
+                if (w == null) continue;
+                if (!string.IsNullOrEmpty(old.Info.AccountId) && old.Info.AccountId != w.AccountId) continue;
+                if (old.Info.Hwnd != w.Hwnd && old.Info.HasWindow && w.HasWindow && string.IsNullOrEmpty(w.AccountId)) continue;
+                if (old.Info.AccountId != w.AccountId && !old.Pin.HasValue)
+                {
+                    PinnedRect savedPin = FindPinned(w.Account);
+                    if (savedPin != null) old.Pin = new Rectangle(savedPin.X, savedPin.Y, savedPin.W, savedPin.H);
+                }
+                old.Info = w;
+                keep.Add(old);
             }
             List<WinInfo> fresh = now.Where(x => !keep.Any(k => k.Info.Pid == x.Pid)).OrderBy(x => StartTimeOf(x.Pid)).ToList();
             foreach (WinInfo w in fresh)
@@ -408,10 +443,12 @@ namespace RobloxMultiHub
             }
             winRows = keep;
             ApplySortMode();
+            if (Store.Settings.Layout.UseDesktopGrid) PlanDesktops();
 
             StringBuilder sig = new StringBuilder();
+            sig.Append(Store.Settings.Layout.UseDesktopGrid);
             foreach (WinRow sr in winRows)
-                sig.Append(sr.Info.Pid).Append('|').Append(sr.Info.Account).Append('|').Append(sr.Info.Title).Append('|')
+                sig.Append(sr.DesktopSlot).Append('|').Append(sr.Info.Pid).Append('|').Append(sr.Info.Account).Append('|').Append(sr.Info.Title).Append('|')
                    .Append(sr.Info.HasWindow).Append(sr.Info.Minimized).Append(sr.Include).Append(sr.Pin.HasValue)
                    .Append(sr.Info.Rect.ToString()).Append(';');
             string sigText = sig.ToString();
@@ -438,6 +475,11 @@ namespace RobloxMultiHub
                 else if (r.Info.HasWindow && !string.IsNullOrEmpty(r.Info.Title) && !r.Info.Title.Equals("Roblox", StringComparison.OrdinalIgnoreCase) && !r.Info.Title.StartsWith("Roblox - ")) who += "  -  " + r.Info.Title;
                 string pos = !r.Info.HasWindow ? "-" : (r.Info.Minimized ? "minimized" : r.Info.Rect.X + ", " + r.Info.Rect.Y + "   " + r.Info.Rect.Width + " x " + r.Info.Rect.Height);
                 string grid = !r.Info.HasWindow ? "-" : (r.Pin.HasValue ? "pinned" : (r.Include ? "yes" : "no"));
+                if (Store.Settings.Layout.UseDesktopGrid && grid == "yes")
+                {
+                    int slot = r.DesktopSlot;
+                    grid = "D" + (DesktopGrid.Page(slot) + 1) + " / " + (DesktopGrid.Slot(slot) + 1);
+                }
                 ListViewItem it = new ListViewItem(new string[] { (i + 1).ToString(), who, r.Info.Pid.ToString(), pos, grid });
                 it.Tag = r;
                 if (!r.Info.HasWindow || (!r.Include && !r.Pin.HasValue)) it.ForeColor = Theme.Muted;
@@ -515,6 +557,7 @@ namespace RobloxMultiHub
             WinRow tmp = winRows[to];
             winRows[to] = winRows[idx];
             winRows[idx] = tmp;
+            RequestDesktopLayout();
             RefreshWindowList();
             // the reorder settles into place instead of snapping
             Anim.Go("winsnudge", 170, delegate(float e) { lvWins.Padding = new Padding(0, (int)((1f - e) * 10), 0, 0); }, null);
@@ -523,6 +566,7 @@ namespace RobloxMultiHub
         void ToggleInclude()
         {
             foreach (WinRow r in SelectedRows()) { r.Include = !r.Include; if (r.Include) r.Pin = null; }
+            RequestDesktopLayout();
             RefreshWindowList();
         }
 
@@ -546,6 +590,7 @@ namespace RobloxMultiHub
                 Store.Settings.Pinned.Add(pr);
                 Store.SaveSettings();
             }
+            RequestDesktopLayout();
             AddLog("Window pinned. It is skipped by the grid and placed at the exact spot when you arrange.");
             RefreshWindowList();
         }
@@ -562,6 +607,7 @@ namespace RobloxMultiHub
                 }
             }
             Store.SaveSettings();
+            RequestDesktopLayout();
             RefreshWindowList();
         }
 
@@ -605,6 +651,7 @@ namespace RobloxMultiHub
         // ---------------- arranging ----------------
         void ArrangeNow()
         {
+            if (Store.Settings.Layout.UseDesktopGrid) { ArrangeDesktops(false); return; }
             try
             {
                 RefreshWindowList();
@@ -664,10 +711,11 @@ namespace RobloxMultiHub
             catch (Exception ex) { Log.Error("ArrangeNow", ex); AddLog("Arranging failed: " + ex.Message); }
         }
 
-        // Runs every second. Does nothing unless auto-capture is ON.
+        // Runs every second, including while MultiHub is minimized.
         void AutoCaptureTick()
         {
             LayoutSettings L = Store.Settings.Layout;
+            if (L.UseDesktopGrid) { DesktopAutoTick(); return; }
             if (!L.AutoCapture) { autoArmed = false; changeSince = DateTime.MinValue; return; }
             HashSet<IntPtr> set = new HashSet<IntPtr>(WindowLayout.FindRobloxWindows().Where(w => w.HasWindow).Select(w => w.Hwnd));
             if (!autoArmed) { lastSet = set; autoArmed = true; changeSince = DateTime.MinValue; return; }

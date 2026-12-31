@@ -40,6 +40,7 @@ Useful for grinding, trading, holding items on alt accounts, or just keeping all
 **🪟 Multi-instance & window layout**
 - Run many Roblox windows at once
 - Automatic grid, custom rows/columns, or fixed size
+- [Virtual desktop groups](#virtual-desktop-groups) with four saved positions per desktop
 - Scale, gaps, margins, borderless, always-on-top, multi-monitor
 - Pin a window to an exact spot, rename windows to account names
 - Live preview, auto-capture, global hotkeys
@@ -63,6 +64,16 @@ Useful for grinding, trading, holding items on alt accounts, or just keeping all
 - Your accounts are encrypted (Windows or your own password) and stored only on **your** PC
 - Your data is never uploaded anywhere — the app only talks to Roblox itself
 - Automatic backups
+
+### Virtual desktop groups
+
+Choose **Layout → Assign accounts** to reserve a spot for each account before launching. Select a desktop, fill its four positions, then save. Picking an account that already has a spot swaps the two positions. Empty slots can take new accounts automatically. Closing a client leaves its spot reserved for the next launch.
+
+In **Launch → Launch by desktop**, choose a group to start its accounts in slot order. MultiHub skips accounts it already has running. The selection and filters on the left still apply to the manual launch buttons.
+
+**Auto-arrange 4 windows per desktop** is off by default. Turn it on to arrange windows in a 2×2 grid on the selected monitor. MultiHub uses the desktop order in Win+Tab and creates missing desktops on demand. It never removes desktops. This mode takes priority over exact window positions and minimized states from presets. **Reset groups** clears reservations and regroups open clients in list order.
+
+Window placement uses an internal Windows Explorer interface that can change with Windows updates. The current implementation checks for Windows 11 builds 26100.2605 or later in the 26100 series, 26200, or 26300. Group assignment and group launching also work with automatic placement turned off.
 
 ## ⬇️ Download & install
 

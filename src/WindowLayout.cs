@@ -16,6 +16,7 @@ namespace RobloxMultiHub
         public Rectangle Rect;
         public bool HasWindow;
         public string Account = "";
+        public string AccountId = "";
         public bool Minimized;
     }
 
@@ -149,7 +150,11 @@ namespace RobloxMultiHub
             foreach (WinInfo w in result)
             {
                 Instance inst = Launcher.FindInstance(w.Pid);
-                if (inst != null) w.Account = AppState.Name(inst.Account);
+                if (inst != null && inst.Account != null)
+                {
+                    w.Account = AppState.Name(inst.Account);
+                    w.AccountId = inst.Account.Id ?? "";
+                }
             }
             return result;
         }
@@ -319,13 +324,13 @@ namespace RobloxMultiHub
 
         // Moves one window and returns the rectangle it REALLY ended up with (Roblox refuses to go below a
         // minimum size, so the result can be bigger than asked). toFront stacks windows in call order.
-        public static Rectangle Place(WinInfo w, Rectangle target, LayoutSettings s, bool toFront)
+        public static Rectangle Place(WinInfo w, Rectangle target, LayoutSettings s, bool toFront, bool desktopGrid = false)
         {
             IntPtr h = w.Hwnd;
             if (h == IntPtr.Zero || !Native.IsWindow(h)) return target;
             if (Native.IsIconic(h) || Native.IsZoomed(h))
             {
-                Native.ShowWindow(h, Native.SW_RESTORE);
+                Native.ShowWindow(h, desktopGrid ? Native.SW_SHOWNOACTIVATE : Native.SW_RESTORE);
                 Thread.Sleep(80);
             }
             if (s.Borderless)
@@ -353,7 +358,8 @@ namespace RobloxMultiHub
             if (s.AlwaysOnTop) after = Native.HWND_TOPMOST;
             else if (isTop) after = Native.HWND_NOTOPMOST;
             else if (!toFront) flags |= Native.SWP_NOZORDER;
-            Native.SetWindowPos(h, after, x, y, cw, ch, flags);
+            if (!Native.SetWindowPos(h, after, x, y, cw, ch, flags) && desktopGrid)
+                throw new InvalidOperationException("Windows could not position a Roblox window. Check its permissions.");
 
             Native.RECT rr;
             if (Native.GetWindowRect(h, out rr))

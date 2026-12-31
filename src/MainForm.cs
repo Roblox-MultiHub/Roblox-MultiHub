@@ -634,6 +634,7 @@ namespace RobloxMultiHub
             if (!pages.TryGetValue(key, out toP)) { StyleNav(); return; }
             StyleNav();
             if (key == "Layout") RefreshWindowList();
+            if (key == "Launch") { RebuildRunningIds(); RefreshDesktopPicker(); }
             if (key == "Monitor") RefreshMonitor();
             if (key == "Presets") RefreshPresetList();
 
@@ -864,7 +865,7 @@ namespace RobloxMultiHub
 
         async void RunWatcher()
         {
-            if (watcherBusy) return;
+            if (watcherBusy || launchingDesktop > 0) return;
             watcherBusy = true;
             try { await Launcher.WatcherTick(AddLog); }
             catch (Exception ex) { Log.Error("watcher", ex); }
@@ -1740,6 +1741,7 @@ namespace RobloxMultiHub
             selected.IntersectWith(Store.Accounts.Select(x => x.Id));
             RebuildGroupFilter();
             RebuildRunningIds();
+            RefreshDesktopPicker();
             suspendSel = true;
             lv.BeginUpdate();
             lv.Items.Clear();
@@ -1775,6 +1777,7 @@ namespace RobloxMultiHub
         {
             if (lv == null) return;
             RebuildRunningIds();
+            if (currentPage == "Launch") RefreshDesktopPicker();
             if (cardsView)
             {
                 foreach (AccountCard c in cardHost.Controls.OfType<AccountCard>()) RefreshCard(c);

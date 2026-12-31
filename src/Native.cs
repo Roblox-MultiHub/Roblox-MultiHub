@@ -11,6 +11,7 @@ namespace RobloxMultiHub
         public delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdc, IntPtr lprcMonitor, IntPtr dwData);
 
         public const int SW_MINIMIZE = 6;
+        public const int SW_SHOWNOACTIVATE = 4;
         public const int SW_RESTORE = 9;
         public const int GWL_STYLE = -16;
         public const int GWL_EXSTYLE = -20;
